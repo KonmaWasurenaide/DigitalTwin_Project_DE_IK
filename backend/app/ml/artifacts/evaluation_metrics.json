@@ -1,0 +1,46 @@
+{
+  "calibrated_params": {
+    "k_base": 0.001,
+    "c_w": 0.05,
+    "c_h": 0.00125,
+    "alpha_source": 0.0,
+    "beta_purifier": 0.0
+  },
+  "models": {
+    "physics_only": {
+      "rmse": 2.3133,
+      "mae": 1.2255,
+      "r2": -0.0092
+    },
+    "direct_ai_a1": {
+      "rmse": 2.3051,
+      "mae": 0.6525,
+      "r2": -0.002,
+      "feature_importances": {
+        "pm25": 0.7052,
+        "rh": 0.0959,
+        "wind": 0.1404,
+        "hour_sin": 0.0279,
+        "hour_cos": 0.0306
+      }
+    },
+    "outdoor_forecast_a2": {
+      "rmse": 1.0045,
+      "mae": 0.6724,
+      "r2": 0.5076
+    },
+    "hybrid_a3": {
+      "rmse": 2.3115,
+      "mae": 0.6836,
+      "r2": -0.0076,
+      "feature_importances": {
+        "pm25": 0.022,
+        "rh": 0.019,
+        "wind": 0.0156,
+        "hour_sin": 0.0123,
+        "hour_cos": 0.0031,
+        "c_physics": 0.928
+      }
+    }
+  }
+}
