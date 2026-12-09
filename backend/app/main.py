@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .database import Base, engine
 from .ml.predictor import predictor
-from .routers import auth, locations, simulations
+from .routers import auth, locations, simulations, seasonal
 
 
 @asynccontextmanager
@@ -35,6 +35,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(locations.router)
 app.include_router(simulations.router)
+app.include_router(seasonal.router)
 
 
 @app.get("/health", tags=["System"])
