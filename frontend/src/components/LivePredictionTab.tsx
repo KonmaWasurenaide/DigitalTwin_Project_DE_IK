@@ -92,7 +92,7 @@ export const LivePredictionTab: React.FC<Props> = ({ locationId, role, onRunSave
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Seasonal / Date Range (UC4)
+            Seasonal / Date Range 
           </button>
         </div>
       )}
@@ -103,7 +103,7 @@ export const LivePredictionTab: React.FC<Props> = ({ locationId, role, onRunSave
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold">Live Indoor PM2.5 Prediction (UC1)</h2>
+          <h2 className="text-xl font-semibold">Live Indoor PM2.5 Prediction</h2>
           <p className="text-sm text-slate-500">
             Fetches live OpenAQ outdoor PM2.5 + Open-Meteo weather and executes the Hybrid Physics–AI pipeline.
           </p>
@@ -119,7 +119,7 @@ export const LivePredictionTab: React.FC<Props> = ({ locationId, role, onRunSave
               variant="outline"
               onClick={() => downloadSimulationCsv(data.run_id, `live_run_${data.run_id}.csv`)}
             >
-              <Download className="mr-1.5 h-4 w-4" /> Export CSV (UC4)
+              <Download className="mr-1.5 h-4 w-4" /> Export CSV
             </Button>
           )}
           <Button onClick={runLivePrediction} disabled={loading || !locationId}>

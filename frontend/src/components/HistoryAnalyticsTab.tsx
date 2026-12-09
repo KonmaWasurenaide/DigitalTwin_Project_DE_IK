@@ -31,7 +31,7 @@ export const HistoryAnalyticsTab: React.FC<Props> = ({ role, refreshSignal }) =>
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Saved Simulation Runs & Export (UC4)</CardTitle>
+          <CardTitle className="text-lg">Saved Simulation Runs & Export</CardTitle>
           <CardDescription>
             Download any previous live prediction or What-If experiment as a CSV dataset.
           </CardDescription>

@@ -34,7 +34,12 @@ export interface SeasonalPoint {
   timestamp: string;
   outdoor_pm25: number;
   indoor_pm25: number;
+  indoor_pm25_physics: number;
+  indoor_pm25_a1: number;
+  indoor_pm25_a3: number;
   io_ratio: number;
+  io_ratio_a1: number;
+  io_ratio_a3: number;
   temperature_c: number;
   relative_humidity_pct: number;
   wind_speed_ms: number;
@@ -48,11 +53,19 @@ export interface SeasonalAnalysisResponse {
   persisted: boolean;
   summary: {
     avg_outdoor_pm25: number;
-    avg_indoor_pm25: number;
     max_outdoor_pm25: number;
+    avg_indoor_pm25: number;
     max_indoor_pm25: number;
     avg_io_ratio: number;
     peak_lag_hours: number;
+    avg_indoor_pm25_a1: number;
+    max_indoor_pm25_a1: number;
+    avg_io_ratio_a1: number;
+    peak_lag_hours_a1: number;
+    avg_indoor_pm25_a3: number;
+    max_indoor_pm25_a3: number;
+    avg_io_ratio_a3: number;
+    peak_lag_hours_a3: number;
     avg_temperature_c: number;
     avg_humidity_pct: number;
     avg_wind_speed_ms: number;

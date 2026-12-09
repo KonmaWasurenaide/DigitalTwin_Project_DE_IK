@@ -89,7 +89,7 @@ export const WhatIfTab: React.FC<Props> = ({ locationId, role, onRunSaved }) => 
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold">What-If Scenario Simulation (UC2)</h2>
+          <h2 className="text-xl font-semibold">What-If Scenario Simulation</h2>
           <p className="text-sm text-slate-500">
             Test how ventilation, cooking emissions, humidification, and air purifiers change indoor PM2.5.
           </p>
@@ -100,7 +100,7 @@ export const WhatIfTab: React.FC<Props> = ({ locationId, role, onRunSaved }) => 
               variant="outline"
               onClick={() => downloadSimulationCsv(result.run_id, `whatif_run_${result.run_id}.csv`)}
             >
-              <Download className="mr-1.5 h-4 w-4" /> Export CSV (UC4)
+              <Download className="mr-1.5 h-4 w-4" /> Export CSV
             </Button>
           )}
           <Button onClick={runSimulation} disabled={loading || !locationId}>

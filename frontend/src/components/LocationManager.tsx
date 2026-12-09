@@ -72,7 +72,7 @@ export const LocationManager: React.FC<Props> = ({
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-lg">
           <MapPin className="h-5 w-5 text-emerald-600" />
-          Location Selector (UC3)
+          Location Selector
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">

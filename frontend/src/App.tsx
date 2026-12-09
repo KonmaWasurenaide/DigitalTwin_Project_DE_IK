@@ -70,10 +70,10 @@ export function App() {
 
         <Tabs defaultValue="live" className="space-y-4">
           <TabsList>
-            <TabsTrigger value="live">Live Prediction (UC1)</TabsTrigger>
-            <TabsTrigger value="whatif">What-If Scenarios (UC2)</TabsTrigger>
+            <TabsTrigger value="live">Live Prediction</TabsTrigger>
+            <TabsTrigger value="whatif">What-If Scenarios</TabsTrigger>
             <TabsTrigger value="history">
-              {user.role === "researcher" ? "Export & Analytics (UC4)" : "Export History (UC4)"}
+              {user.role === "researcher" ? "Export & Analytics" : "Export History"}
             </TabsTrigger>
           </TabsList>
 
