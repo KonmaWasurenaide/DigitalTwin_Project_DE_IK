@@ -181,13 +181,28 @@ def _call_mass_balance_model(
     kwargs: Dict[str, Any] = {}
 
     df_aliases = df.copy()
+    temp = df["temperature_c"].to_numpy(dtype=float)
+
     df_aliases["pm25"] = pm25_out
+    df_aliases["pm2_5"] = pm25_out
     df_aliases["pm25_out"] = pm25_out
+    df_aliases["outdoor_pm25"] = pm25_out
+
+    df_aliases["wind"] = wind
     df_aliases["wind_speed"] = wind
+    df_aliases["wind_speed_ms"] = wind
     df_aliases["wind_speed_10m"] = wind
+
+    df_aliases["rh"] = rh
     df_aliases["humidity"] = rh
+    df_aliases["relative_humidity"] = rh
+    df_aliases["relative_humidity_pct"] = rh
     df_aliases["relative_humidity_2m"] = rh
-    df_aliases["temperature_2m"] = df["temperature_c"].to_numpy(dtype=float)
+
+    df_aliases["temp"] = temp
+    df_aliases["temperature"] = temp
+    df_aliases["temperature_c"] = temp
+    df_aliases["temperature_2m"] = temp
 
     for name in sig.parameters:
         lname = name.lower()
