@@ -83,7 +83,7 @@ export function SeasonalAnalysisPanel({
 
   const handleRun = async () => {
     if (locationId === null) {
-      setError("Válassz ki egy helyszínt az elemzés futtatása előtt.");
+      setError("Choose a location before running the analysis.");
       return;
     }
 
@@ -168,16 +168,16 @@ export function SeasonalAnalysisPanel({
           <div>
             <h3 className="text-lg font-semibold flex items-center gap-2">
               <Calendar className="h-5 w-5 text-indigo-600" />
-              Seasonal &amp; Historical Date Range Analysis (Researcher UC4)
+              Seasonal &amp; Historical Date Range Analysis
             </h3>
             <p className="text-sm text-slate-500">
               {displayLocation ? (
                 <>
-                  Helyszín: <span className="font-medium text-slate-700">{displayLocation}</span> —{" "}
+                  Location: <span className="font-medium text-slate-700">{displayLocation}</span> —{" "}
                 </>
               ) : null}
-              Válassz évszakot vagy két dátumot. Az adatok nem mentődnek az adatbázisba, csak
-              CSV-ként letölthetők.
+              Choose a season or two dates. The data will not be saved to the database, only
+              downloadable as a CSV.
             </p>
           </div>
           {data && (
