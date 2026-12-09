@@ -15,6 +15,7 @@ import type { LivePredictionResponse, UserRole } from "@/types/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SeasonalAnalysisPanel } from "@/components/SeasonalAnalysisPanel";
 
 interface Props {
   locationId: number | null;
@@ -37,6 +38,7 @@ export const LivePredictionTab: React.FC<Props> = ({ locationId, role, onRunSave
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAllModels, setShowAllModels] = useState(role === "researcher");
+  const [mode, setMode] = useState<"live" | "seasonal">("live");
 
   const runLivePrediction = async () => {
     if (!locationId) return;
@@ -68,7 +70,38 @@ export const LivePredictionTab: React.FC<Props> = ({ locationId, role, onRunSave
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {role === "researcher" && (
+        <div className="inline-flex rounded-lg border bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => setMode("live")}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+              mode === "live"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Live Prediction (72h)
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("seasonal")}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+              mode === "seasonal"
+                ? "bg-white text-indigo-700 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Seasonal / Date Range (UC4)
+          </button>
+        </div>
+      )}
+
+      {role === "researcher" && mode === "seasonal" ? (
+        <SeasonalAnalysisPanel locationId={locationId} />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">Live Indoor PM2.5 Prediction (UC1)</h2>
           <p className="text-sm text-slate-500">
@@ -210,6 +243,8 @@ export const LivePredictionTab: React.FC<Props> = ({ locationId, role, onRunSave
               </ResponsiveContainer>
             </CardContent>
           </Card>
+        </>
+      )}
         </>
       )}
     </div>

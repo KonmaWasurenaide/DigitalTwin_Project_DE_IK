@@ -29,3 +29,44 @@ export async function downloadSimulationCsv(runId: number, filename?: string): P
   link.remove();
   window.URL.revokeObjectURL(blobUrl);
 }
+
+export interface SeasonalPoint {
+  timestamp: string;
+  outdoor_pm25: number;
+  indoor_pm25: number;
+  io_ratio: number;
+  temperature_c: number;
+  relative_humidity_pct: number;
+  wind_speed_ms: number;
+}
+
+export interface SeasonalAnalysisResponse {
+  location: { id: number; name: string; timezone: string };
+  station: { station_name: string; sensor_id: number; source: string };
+  date_range: { start_date: string; end_date: string; record_count: number };
+  is_validated: boolean;
+  persisted: boolean;
+  summary: {
+    avg_outdoor_pm25: number;
+    avg_indoor_pm25: number;
+    max_outdoor_pm25: number;
+    max_indoor_pm25: number;
+    avg_io_ratio: number;
+    peak_lag_hours: number;
+    avg_temperature_c: number;
+    avg_humidity_pct: number;
+    avg_wind_speed_ms: number;
+  };
+  series: SeasonalPoint[];
+}
+
+// Researcher UC4: Stateless seasonal / historical date-range analysis (not saved to DB)
+export async function runSeasonalAnalysis(payload: {
+  location_id: number;
+  start_date: string;
+  end_date: string;
+  initial_ratio?: number;
+}): Promise<SeasonalAnalysisResponse> {
+  const response = await api.post<SeasonalAnalysisResponse>("/api/predictions/seasonal", payload);
+  return response.data;
+}
