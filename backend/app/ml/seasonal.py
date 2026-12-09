@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import os
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -9,7 +8,9 @@ import numpy as np
 import pandas as pd
 import requests
 
-from .physics import simulate_advanced_indoor_aq
+from .features import make_a1_features, make_a3_features
+from .physics import DEFAULT_CALIBRATED_PARAMS, simulate_advanced_indoor_aq
+from .predictor import predictor
 
 
 def _fetch_historical_weather(
@@ -20,7 +21,6 @@ def _fetch_historical_weather(
 ) -> pd.DataFrame:
     """Fetch hourly temperature, relative humidity, and wind speed from Open-Meteo Archive API."""
     today = datetime.utcnow().date()
-    # Open-Meteo Archive API ~2-5 napos késéssel frissül; nagyon friss dátumoknál a forecast endpointot használjuk
     use_forecast = start_date >= (today - timedelta(days=5))
     url = (
         "https://api.open-meteo.com/v1/forecast"
@@ -44,15 +44,15 @@ def _fetch_historical_weather(
         {
             "datetime": pd.to_datetime(hourly.get("time", [])),
             "temperature_c": pd.to_numeric(hourly.get("temperature_2m", []), errors="coerce"),
-            "relative_humidity_pct": pd.to_numeric(
-                hourly.get("relative_humidity_2m", []), errors="coerce"
-            ),
-            "wind_speed_ms": pd.to_numeric(hourly.get("wind_speed_10m", []), errors="coerce"),
+            "rh": pd.to_numeric(hourly.get("relative_humidity_2m", []), errors="coerce"),
+            "wind": pd.to_numeric(hourly.get("wind_speed_10m", []), errors="coerce"),
         }
     ).dropna()
 
     if len(df) < 4:
-        raise ValueError("Az Open-Meteo Archive API nem adott vissza elég órás időjárási adatot erre az időszakra.")
+        raise ValueError(
+            "Az Open-Meteo Archive API nem adott vissza elég órás időjárási adatot erre az időszakra."
+        )
     return df
 
 
@@ -116,7 +116,7 @@ def _fetch_historical_pm25(
                         rows.append(
                             {
                                 "datetime": pd.to_datetime(dt_str).tz_localize(None),
-                                "outdoor_pm25": float(val),
+                                "pm25": float(val),
                             }
                         )
                 if len(rows) >= min_required:
@@ -146,7 +146,7 @@ def _fetch_historical_pm25(
     df_fb = pd.DataFrame(
         {
             "datetime": pd.to_datetime(hourly.get("time", [])),
-            "outdoor_pm25": pd.to_numeric(hourly.get("pm2_5", []), errors="coerce"),
+            "pm25": pd.to_numeric(hourly.get("pm2_5", []), errors="coerce"),
         }
     ).dropna()
 
@@ -162,88 +162,8 @@ def _fetch_historical_pm25(
     }
 
 
-def _call_mass_balance_model(
-    df: pd.DataFrame,
-    initial_ratio: float = 0.55,
-    k_base: float = 0.1,
-    c_w: float = 0.05,
-    c_h: float = 0.001,
-    alpha_source: float = 0.0,
-    beta_purifier: float = 0.0,
-) -> np.ndarray:
-    """Invoke the calibrated simulate_advanced_indoor_aq function regardless of exact parameter naming."""
-    pm25_out = df["outdoor_pm25"].to_numpy(dtype=float)
-    wind = df["wind_speed_ms"].to_numpy(dtype=float)
-    rh = df["relative_humidity_pct"].to_numpy(dtype=float)
-    init_indoor = float(pm25_out[0] * initial_ratio)
-
-    sig = inspect.signature(simulate_advanced_indoor_aq)
-    kwargs: Dict[str, Any] = {}
-
-    df_aliases = df.copy()
-    temp = df["temperature_c"].to_numpy(dtype=float)
-
-    df_aliases["pm25"] = pm25_out
-    df_aliases["pm2_5"] = pm25_out
-    df_aliases["pm25_out"] = pm25_out
-    df_aliases["outdoor_pm25"] = pm25_out
-
-    df_aliases["wind"] = wind
-    df_aliases["wind_speed"] = wind
-    df_aliases["wind_speed_ms"] = wind
-    df_aliases["wind_speed_10m"] = wind
-
-    df_aliases["rh"] = rh
-    df_aliases["humidity"] = rh
-    df_aliases["relative_humidity"] = rh
-    df_aliases["relative_humidity_pct"] = rh
-    df_aliases["relative_humidity_2m"] = rh
-
-    df_aliases["temp"] = temp
-    df_aliases["temperature"] = temp
-    df_aliases["temperature_c"] = temp
-    df_aliases["temperature_2m"] = temp
-
-    for name in sig.parameters:
-        lname = name.lower()
-        if lname in ("df", "data", "dataframe"):
-            kwargs[name] = df_aliases
-        elif "outdoor" in lname or lname in ("pm25_out", "c_out", "pm25"):
-            kwargs[name] = pm25_out
-        elif "wind" in lname:
-            kwargs[name] = wind
-        elif "humid" in lname or lname in ("rh", "rel_humidity"):
-            kwargs[name] = rh
-        elif lname == "k_base":
-            kwargs[name] = k_base
-        elif lname == "c_w":
-            kwargs[name] = c_w
-        elif lname == "c_h":
-            kwargs[name] = c_h
-        elif "alpha" in lname:
-            kwargs[name] = alpha_source
-        elif "beta" in lname:
-            kwargs[name] = beta_purifier
-        elif "initial" in lname or lname in ("c_in_0", "init_indoor"):
-            kwargs[name] = init_indoor
-
-    result = simulate_advanced_indoor_aq(**kwargs)
-
-    if isinstance(result, tuple):
-        result = result[0]
-    if isinstance(result, pd.DataFrame):
-        for col in ("indoor_pm25", "indoor_pm25_physics", "pm25_in", "simulated_indoor_pm25"):
-            if col in result.columns:
-                return result[col].to_numpy(dtype=float)
-        return result.iloc[:, -1].to_numpy(dtype=float)
-    return np.asarray(result, dtype=float)
-
-
 def _compute_peak_lag_hours(outdoor: np.ndarray, indoor: np.ndarray, max_lag: int = 12) -> int:
-    """
-    Estimate infiltration lag time (hours) between outdoor and indoor PM2.5
-    using lagged Pearson cross-correlation over [0..max_lag] hours.
-    """
+    """Estimate infiltration lag time (hours) via lagged Pearson cross-correlation."""
     s_out = pd.Series(outdoor)
     s_in = pd.Series(indoor)
     best_lag = 0
@@ -268,7 +188,10 @@ def run_seasonal_impact_analysis(
     initial_ratio: float = 0.55,
     api_key: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Stateless historical seasonal analysis (not persisted to DB)."""
+    """
+    Stateless historical seasonal analysis (not persisted to DB).
+    Runs calibrated Physics (Mass-Balance), Direct AI (A1), and Hybrid AI (A3) models.
+    """
     df_weather = _fetch_historical_weather(lat, lon, start_date, end_date)
     df_pm25, station_meta = _fetch_historical_pm25(lat, lon, start_date, end_date, api_key=api_key)
 
@@ -276,40 +199,74 @@ def run_seasonal_impact_analysis(
     df = df.drop_duplicates(subset=["datetime"]).reset_index(drop=True)
 
     if len(df) < 4:
-        raise ValueError("Nincs elegendő közös órás időjárási és PM2.5 adat a kiválasztott két dátum között.")
+        raise ValueError(
+            "Nincs elegendő közös órás időjárási és PM2.5 adat a kiválasztott két dátum között."
+        )
 
-    indoor_pred = _call_mass_balance_model(df, initial_ratio=initial_ratio)
-    indoor_pred = np.clip(indoor_pred, 0.0, None)
-    df["indoor_pm25"] = indoor_pred
-
-    # Időbélyeg átkonvertálása a helyszín helyi időzónájára
+    # Időbélyeg átkonvertálása a helyszín helyi időzónájára (hogy az A1/A3 napszak feature-je pontos legyen)
     dt_utc = pd.to_datetime(df["datetime"]).dt.tz_localize("UTC")
     try:
         dt_local = dt_utc.dt.tz_convert(timezone_str)
     except Exception:
         dt_local = dt_utc
 
-    out_arr = df["outdoor_pm25"].to_numpy(dtype=float)
-    in_arr = df["indoor_pm25"].to_numpy(dtype=float)
+    df["datetime"] = dt_local.dt.tz_localize(None)
+
+    # Betöltjük a betanított A1/A3 modelleket a meglévő predictor singletonból
+    predictor._ensure_loaded()
+    k_base = DEFAULT_CALIBRATED_PARAMS["k_base"]
+    c_w = DEFAULT_CALIBRATED_PARAMS["c_w"]
+    c_h = DEFAULT_CALIBRATED_PARAMS["c_h"]
+    c0 = float(df["pm25"].iloc[0]) * initial_ratio
+
+    # 1. Calibrated Mass-Balance (Physics-Only)
+    phys_arr = np.maximum(
+        0.0,
+        np.asarray(
+            simulate_advanced_indoor_aq(df, k_base=k_base, c_w=c_w, c_h=c_h, initial_pm25_in=c0),
+            dtype=float,
+        ),
+    )
+
+    # 2. Direct AI (Model A1)
+    a1_arr = np.maximum(0.0, np.asarray(predictor.model_a1.predict(make_a1_features(df)), dtype=float))
+
+    # 3. Hybrid Residual AI (Model A3 = Physics + RF Residual)
+    a3_arr = np.maximum(
+        0.0,
+        phys_arr + np.asarray(predictor.model_a3.predict(make_a3_features(df, phys_arr)), dtype=float),
+    )
+
+    out_arr = df["pm25"].to_numpy(dtype=float)
 
     avg_out = float(np.mean(out_arr))
-    avg_in = float(np.mean(in_arr))
-    avg_io_ratio = round(avg_in / avg_out, 3) if avg_out > 0.01 else 0.0
-    peak_lag_hours = _compute_peak_lag_hours(out_arr, in_arr, max_lag=12)
+    avg_phys = float(np.mean(phys_arr))
+    avg_a1 = float(np.mean(a1_arr))
+    avg_a3 = float(np.mean(a3_arr))
+
+    def _safe_ratio(indoor_mean: float) -> float:
+        return round(indoor_mean / avg_out, 3) if avg_out > 0.01 else 0.0
 
     series = []
     for idx, row in df.iterrows():
-        o_val = float(row["outdoor_pm25"])
-        i_val = float(row["indoor_pm25"])
+        o_val = float(out_arr[idx])
+        p_val = float(phys_arr[idx])
+        a1_val = float(a1_arr[idx])
+        a3_val = float(a3_arr[idx])
         series.append(
             {
-                "timestamp": dt_local.iloc[idx].strftime("%Y-%m-%d %H:%M"),
+                "timestamp": df["datetime"].iloc[idx].strftime("%Y-%m-%d %H:%M"),
                 "outdoor_pm25": round(o_val, 2),
-                "indoor_pm25": round(i_val, 2),
-                "io_ratio": round(i_val / o_val, 3) if o_val > 0.01 else 0.0,
+                "indoor_pm25": round(p_val, 2),  # visszafelé kompatibilis alias (Physics)
+                "indoor_pm25_physics": round(p_val, 2),
+                "indoor_pm25_a1": round(a1_val, 2),
+                "indoor_pm25_a3": round(a3_val, 2),
+                "io_ratio": round(p_val / o_val, 3) if o_val > 0.01 else 0.0,
+                "io_ratio_a1": round(a1_val / o_val, 3) if o_val > 0.01 else 0.0,
+                "io_ratio_a3": round(a3_val / o_val, 3) if o_val > 0.01 else 0.0,
                 "temperature_c": round(float(row["temperature_c"]), 1),
-                "relative_humidity_pct": round(float(row["relative_humidity_pct"]), 1),
-                "wind_speed_ms": round(float(row["wind_speed_ms"]), 2),
+                "relative_humidity_pct": round(float(row["rh"]), 1),
+                "wind_speed_ms": round(float(row["wind"]), 2),
             }
         )
 
@@ -322,14 +279,26 @@ def run_seasonal_impact_analysis(
         },
         "summary": {
             "avg_outdoor_pm25": round(avg_out, 2),
-            "avg_indoor_pm25": round(avg_in, 2),
             "max_outdoor_pm25": round(float(np.max(out_arr)), 2),
-            "max_indoor_pm25": round(float(np.max(in_arr)), 2),
-            "avg_io_ratio": avg_io_ratio,
-            "peak_lag_hours": peak_lag_hours,
+            # Physics (Mass-Balance)
+            "avg_indoor_pm25": round(avg_phys, 2),
+            "max_indoor_pm25": round(float(np.max(phys_arr)), 2),
+            "avg_io_ratio": _safe_ratio(avg_phys),
+            "peak_lag_hours": _compute_peak_lag_hours(out_arr, phys_arr, max_lag=12),
+            # Model A1 (Direct AI)
+            "avg_indoor_pm25_a1": round(avg_a1, 2),
+            "max_indoor_pm25_a1": round(float(np.max(a1_arr)), 2),
+            "avg_io_ratio_a1": _safe_ratio(avg_a1),
+            "peak_lag_hours_a1": _compute_peak_lag_hours(out_arr, a1_arr, max_lag=12),
+            # Model A3 (Hybrid AI)
+            "avg_indoor_pm25_a3": round(avg_a3, 2),
+            "max_indoor_pm25_a3": round(float(np.max(a3_arr)), 2),
+            "avg_io_ratio_a3": _safe_ratio(avg_a3),
+            "peak_lag_hours_a3": _compute_peak_lag_hours(out_arr, a3_arr, max_lag=12),
+            # Weather context
             "avg_temperature_c": round(float(df["temperature_c"].mean()), 1),
-            "avg_humidity_pct": round(float(df["relative_humidity_pct"].mean()), 1),
-            "avg_wind_speed_ms": round(float(df["wind_speed_ms"].mean()), 2),
+            "avg_humidity_pct": round(float(df["rh"].mean()), 1),
+            "avg_wind_speed_ms": round(float(df["wind"].mean()), 2),
         },
         "series": series,
     }
