@@ -8,10 +8,10 @@ By combining real-time and historical outdoor environmental data (from **OpenAQ 
 
 ### Core Modeling Architecture
 The Digital Twin inference engine integrates four complementary models:
-* **Calibrated Mass-Balance Model (Physics-Only):** Simulates indoor $\text{PM}_{2.5}$ dynamics using outdoor infiltration, wind speed ($c_w$), relative humidity ($c_h$), baseline air exchange ($k_{\text{base}}$), internal emission sources ($\alpha_{\text{source}}$), and air purification sinks ($\beta_{\text{purifier}}$).
-* **Model A1 (Direct AI):** A Random Forest regressor trained to predict indoor $\text{PM}_{2.5}$ directly from outdoor $\text{PM}_{2.5}$, meteorological features, and cyclical time-of-day encodings.
-* **Model A2 (1-Hour Outdoor Forecaster):** A lag-based Random Forest model that forecasts outdoor $\text{PM}_{2.5}$ one hour ahead using 1h, 2h, and 3h lagged outdoor measurements and weather context.
-* **Model A3 (Hybrid Residual AI):** Combines the calibrated physics-based estimate with a Random Forest residual correction model ($\text{Indoor}_{A3} = \text{Indoor}_{\text{physics}} + \Delta_{\text{RF}}$) for improved accuracy while preserving physical consistency.
+- **Calibrated Mass-Balance Model (Physics-Only):** Simulates indoor PM<sub>2.5</sub> dynamics using outdoor infiltration, wind speed (<i>c</i><sub>w</sub>), relative humidity (<i>c</i><sub>h</sub>), baseline air exchange (<i>k</i><sub>base</sub>), internal emission sources (<i>α</i><sub>source</sub>), and air purification sinks (<i>β</i><sub>purifier</sub>).
+- **Model A1 (Direct AI):** A Random Forest regressor trained to predict indoor PM<sub>2.5</sub> directly from outdoor PM<sub>2.5</sub>, meteorological features, and cyclical time-of-day encodings.
+- **Model A2 (1-Hour Outdoor Forecaster):** A lag-based Random Forest model that forecasts outdoor PM<sub>2.5</sub> one hour ahead using 1h, 2h, and 3h lagged outdoor measurements and weather context.
+- **Model A3 (Hybrid Residual AI):** Combines the calibrated physics-based estimate with a Random Forest residual correction model (Indoor<sub>A3</sub> = Indoor<sub>physics</sub> + Δ<sub>RF</sub>) for improved accuracy while preserving physical consistency.
 
 > **Scientific Disclaimer:** In live and seasonal open-loop modes, all indoor $\text{PM}_{2.5}$ values are model-based estimates rather than direct physical sensor measurements. The application explicitly flags these outputs as unvalidated estimates.
 
