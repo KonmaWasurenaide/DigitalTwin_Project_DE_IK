@@ -1,160 +1,321 @@
-# System Model Specification: Indoor Air Quality (PM2.5) Digital Twin
+# Indoor $\text{PM}_{2.5}$ Digital Twin — Project Documentation
 
-- **Project Title:** Digital Twins – Indoor Air Quality ($\text{PM}_{2.5}$) Simulation & Synchronization
-- **Course:** Simulations – Digital Twin
-- **Team:** Team A – Frendl Krisztián & Kozicz Gergő
-- **Prototype Category:** Monitoring, Reporting, and Verification (MRV) Digital Twin (Historical Replay, Parameter Calibration & Live Context Transfer)
+## 1. Project Overview
 
----
+The **Indoor $\text{PM}_{2.5}$ Digital Twin** is a full-stack web application designed to estimate, forecast, and simulate indoor fine particulate matter ($\text{PM}_{2.5}$) concentrations in real time—without requiring physical indoor air quality sensors.
 
-## 1. Modelling Purpose & Scope
+By combining real-time and historical outdoor environmental data (from **OpenAQ v3** and **Open-Meteo**) with a calibrated **physics-based mass-balance model** and **machine learning (Random Forest) models**, the application enables both everyday residents and scientific researchers to understand how outdoor pollution, weather conditions, and indoor activities (such as cooking or running an air purifier) impact indoor air quality.
 
-The primary objective of this Digital Twin prototype is to monitor, simulate, synchronize, calibrate, and predict indoor fine particulate matter ($\text{PM}_{2.5}$) concentrations within a residential room under dynamic environmental and operational conditions.
+### Core Modeling Architecture
+The Digital Twin inference engine integrates four complementary models:
+* **Calibrated Mass-Balance Model (Physics-Only):** Simulates indoor $\text{PM}_{2.5}$ dynamics using outdoor infiltration, wind speed ($c_w$), relative humidity ($c_h$), baseline air exchange ($k_{\text{base}}$), internal emission sources ($\alpha_{\text{source}}$), and air purification sinks ($\beta_{\text{purifier}}$).
+* **Model A1 (Direct AI):** A Random Forest regressor trained to predict indoor $\text{PM}_{2.5}$ directly from outdoor $\text{PM}_{2.5}$, meteorological features, and cyclical time-of-day encodings.
+* **Model A2 (1-Hour Outdoor Forecaster):** A lag-based Random Forest model that forecasts outdoor $\text{PM}_{2.5}$ one hour ahead using 1h, 2h, and 3h lagged outdoor measurements and weather context.
+* **Model A3 (Hybrid Residual AI):** Combines the calibrated physics-based estimate with a Random Forest residual correction model ($\text{Indoor}_{A3} = \text{Indoor}_{\text{physics}} + \Delta_{\text{RF}}$) for improved accuracy while preserving physical consistency.
 
-- **Core Modelling Question:** How does indoor $\text{PM}_{2.5}$ concentration ($PM_{\text{in}}$) evolve over time under varying outdoor air pollution ($PM_{\text{out}}$), wind speed ($v$), and relative humidity ($h$)?
-- **Closed-Loop State Synchronization (Week 4):** How effectively does chronological replay-mode proportional state updating ($K = 0.5$) eliminate model drift and respond to unmodeled indoor emission spikes (such as cooking) compared to open-loop simulation?
-- **Empirical Parameter Calibration (Week 5):** How do 1-parameter (`k_base`) and 2-parameter (`k_base`, `c_h`) grid-search calibrations improve generalization accuracy (RMSE) on an unseen chronological test period?
-- **Live Data Integration & Context-Based Scaling (Week 6):** How can the historically calibrated physical model be transferred via rule-based, non-AI scaling to estimate current indoor $\text{PM}_{2.5}$ using live outdoor APIs (OpenAQ v3 and Open-Meteo) near Weslaco, Texas?
-- **What-If Scenario Analysis & Decision Support:** How do changes in building airtightness (Scenario A), artificial humidification (Scenario B), internal cooking emissions (Scenario C), active air purification (Scenario D), and stormy drafts with filtration (Scenario E) impact indoor exposure?
+> **Scientific Disclaimer:** In live and seasonal open-loop modes, all indoor $\text{PM}_{2.5}$ values are model-based estimates rather than direct physical sensor measurements. The application explicitly flags these outputs as unvalidated estimates.
 
 ---
 
-## 2. System Boundary & Physical Decomposition
+## 2. System Architecture
 
-The system model separates the indoor micro-environment from external meteorological, environmental, and behavioral drivers:
+The application follows a containerized three-tier architecture orchestrated via **Docker Compose**:
 
-| Boundary Domain | Included Elements & Processes |
+1. **Frontend (React + Nginx):** A Single-Page Application (SPA) built with React, TypeScript, and Vite, served by an Nginx web server. Nginx also acts as a reverse proxy, forwarding `/api/*` and `/health` requests over the internal Docker network to the FastAPI backend.
+2. **Backend (FastAPI + ML Engine):** A Python REST API handling JWT authentication, role-based access control (RBAC), external API ingestion (OpenAQ & Open-Meteo), real-time and historical ML/physics inference, and CSV export generation.
+3. **Database (PostgreSQL 16):** Stores user accounts, saved geographic locations, and persisted live/What-If simulation runs.
+
+### Repository Structure
+
+```text
+DigitalTwin_Project_DE_IK/
+├── docker-compose.yml              # Unified orchestration (Postgres, Backend, Frontend)
+├── backend/
+│   ├── Dockerfile                  # Python 3.12-slim container image
+│   ├── .dockerignore
+│   ├── .env.example                # Environment variable template
+│   ├── requirements.txt            # Pinned Python & ML dependencies (scikit-learn==1.9.1)
+│   └── app/
+│       ├── main.py                 # FastAPI entrypoint & lifespan model loader
+│       ├── config.py               # Settings management
+│       ├── database.py             # SQLAlchemy engine & session setup
+│       ├── models.py               # ORM models (User, Location, SimulationRun)
+│       ├── schemas.py              # Pydantic request/response schemas
+│       ├── auth.py                 # JWT token generation & password hashing
+│       ├── ml/
+│       │   ├── artifacts/          # Pre-trained .joblib models & evaluation_metrics.json
+│       │   ├── physics.py          # Calibrated mass-balance simulator
+│       │   ├── features.py         # Feature engineering for A1, A2, A3
+│       │   ├── predictor.py        # DigitalTwinPredictor inference engine
+│       │   ├── seasonal.py         # Stateless seasonal/historical impact analyzer (UC4)
+│       │   └── external_apis.py    # OpenAQ v3 & Open-Meteo API clients
+│       └── routers/
+│           ├── auth.py             # Registration & login endpoints
+│           ├── locations.py        # Location search & CRUD endpoints
+│           ├── simulations.py      # Live predictions, What-If, History, CSV export
+│           └── seasonal.py         # Researcher-only seasonal analysis endpoint
+└── frontend/
+    ├── Dockerfile                  # Multi-stage Node 20 build -> Nginx Alpine runtime
+    ├── .dockerignore
+    ├── nginx.conf                  # SPA routing & /api/ reverse proxy config
+    └── src/
+        ├── App.tsx                 # Main application shell & tab navigation
+        ├── context/AuthContext.tsx # JWT auth state & role management
+        ├── lib/api.ts              # Typed REST API client
+        └── components/             # Live Monitoring, What-If, Seasonal Analysis, History, Analytics
+```
+
+---
+
+## 3. Technology Stack
+
+| Layer | Technologies & Libraries |
 | :--- | :--- |
-| **Inside the System (Indoor Room Volume)** | • **Indoor Air State:** Current indoor $\text{PM}_{2.5}$ concentration $PM_{\text{in}}(t)$<br>• **Dynamic Infiltration:** Wind-driven outdoor-to-indoor particle penetration $k(v) \cdot (PM_{\text{out}} - PM_{\text{in}})$<br>• **Gravitational Deposition:** Humidity-dependent particle growth and settling $\gamma(h) \cdot PM_{\text{in}}$<br>• **Internal Emissions:** Occupant-generated pollution $\alpha_{\text{source}}$<br>• **Active Filtration:** Clean Air Delivery Rate (CADR) removal via air purifier $\beta_{\text{purifier}}$ |
-| **Outside the System (External Drivers)** | • **Meteorological & Pollution Disturbances:** Outdoor $\text{PM}_{2.5}$ ($PM_{\text{out}}$), wind speed ($v$), and ambient relative humidity ($h$) from historical logs or live REST APIs<br>• **Occupant Activity Schedule:** Unmeasured or scheduled cooking, cleaning, and occupancy events<br>• **Control Commands:** Air purifier CADR ($\beta_{\text{purifier}}$) and humidifier settings |
-| **System Outputs** | • Hourly open-loop simulated, synchronized ($C_{\text{updated}}$), and one-step-ahead predicted indoor $\text{PM}_{2.5}$ trajectories in $\mu\text{g/m}^3$<br>• Quantitative validation metrics (MAE, RMSE) and historical-to-current indoor $\text{PM}_{2.5}$ estimates<br>• Multi-scenario comparative exposure trajectories |
+| **Frontend** | React, TypeScript, Vite, Tailwind CSS, Recharts (interactive time-series & comparison charts), Lucide React (icons), Nginx (production serving & reverse proxy) |
+| **Backend** | Python 3.12, FastAPI, Uvicorn, SQLAlchemy ORM, Pydantic, Python-JOSE / JWT, Passlib (bcrypt) |
+| **Machine Learning & Data** | Scikit-Learn (`1.9.1`), NumPy, Pandas, Joblib (model serialization) |
+| **Database** | PostgreSQL 16 (Alpine) with persistent Docker volume (`postgres_data`) |
+| **External Data APIs** | OpenAQ v3 API (ground-level $\text{PM}_{2.5}$ stations), Open-Meteo Forecast API, Open-Meteo Archive API (historical weather), Open-Meteo Air Quality API (automatic $\text{PM}_{2.5}$ fallback), Open-Meteo Geocoding API |
+| **DevOps & Containerization** | Docker, Docker Compose, Git |
 
 ---
 
-## 3. System Variables & Parameters
+## 4. Project Actors & Role-Based Access Control (RBAC)
 
-All system quantities follow the Digital Twin state-space framework, incorporating both the original baseline parameters and the empirically calibrated Week 5 values:
+The application supports two distinct user roles enforced at both the API level (via JWT claims) and the UI level:
 
-| Category | Symbol | Code Variable | Unit | Initial Baseline | Calibrated (Week 5) | Description |
-| :--- | :---: | :--- | :---: | :---: | :---: | :--- |
-| **State ($x_t$)** | $PM_{\text{in}}(t)$ / $C_t$ | `PM_in` / `C_sim` | $\mu\text{g/m}^3$ | $C_{\text{obs}}(0)$ | $C_0$ (e.g., $3.96$) | Indoor $\text{PM}_{2.5}$ concentration carrying system memory across time steps. |
-| **Control ($u_t$)** | $\beta_{\text{purifier}}$ | `beta_purifier` | $\mu\text{g}/(\text{m}^3\cdot\text{h})$ | `0.0` | `0.0` | Active air purifier filtration rate (CADR removal). |
-| **Control ($u_t$)** | $\alpha_{\text{source}}$ | `alpha_source` | $\mu\text{g}/(\text{m}^3\cdot\text{h})$ | `0.0` | `0.0` | Controllable/schedulable indoor pollution generation (e.g., cooking). |
-| **Disturbance ($d_t$)** | $PM_{\text{out}}(t)$ | `pm25` | $\mu\text{g/m}^3$ | Time-series | Live API | Uncontrolled outdoor $\text{PM}_{2.5}$ concentration entering via infiltration. |
-| **Disturbance ($d_t$)** | $v(t)$ | `wind` | $\text{m/s}$ | Time-series | Live API | Outdoor wind speed increasing pressure across the building envelope. |
-| **Disturbance ($d_t$)** | $h(t)$ | `rh` | $\%$ | Time-series | Live API | Relative humidity influencing hygroscopic particle growth and deposition. |
-| **Parameter ($\theta$)** | $k_{\text{base}}$ ($a$) | `k_base` | $\text{h}^{-1}$ | `0.1000` | **`0.0010`** | Base building envelope air exchange / infiltration rate in calm conditions ($v = 0$). |
-| **Parameter ($\theta$)** | $c_w$ | `c_w` | $(\text{m/s})^{-1}\cdot\text{h}^{-1}$ | `0.05` | `0.05` (fixed) | Wind sensitivity coefficient for dynamic air infiltration. |
-| **Parameter ($\theta$)** | $c_h$ ($k_{\text{dep}}$) | `c_h` | $\text{h}^{-1}\cdot\%^{-1}$ | `0.00100` | **`0.00125`** | Humidity-dependent deposition coefficient characterizing particle settling. |
-| **Parameter ($\theta$)** | $K$ | `K` | — | `0.5` | `0.5` | Proportional synchronization gain blending simulated state with indoor sensor telemetry. |
-| **Parameter ($\theta$)** | $\Delta t$ | `delta_t` | $\text{h}$ | `1.0` | `1.0` | Discrete hourly simulation and synchronization time step. |
-| **Observation ($y_t$)** | $C_{\text{obs}}(t)$ | `pm25_in` | $\mu\text{g/m}^3$ | Measured | N/A (live transfer) | Ground-truth indoor $\text{PM}_{2.5}$ sensor reading (available in historical replay). |
+### Actor 1: Resident / Homeowner (`resident`)
+* **Profile:** An everyday end-user with no specialized background in physical modeling or data science.
+* **Goal:** Monitor estimated indoor air quality at their home location in real time, evaluate simple daily interventions (e.g., cooking, turning on an air purifier), and export personal exposure logs.
 
----
+### Actor 2: Air Quality Analyst / Researcher (`researcher`)
+* **Profile:** A technical or scientific user (environmental engineer, data scientist, or Digital Twin developer) analyzing model behavior, transferability, and seasonal infiltration dynamics.
+* **Goal:** Test the Digital Twin across diverse geographic locations and seasons, manipulate physical mass-balance parameters directly, inspect benchmark validation metrics, and export structured time-series data for offline statistical analysis.
 
-## 4. Mathematical & Behavioral Formulation
-
-The core physical engine implements a discrete-time **Extended Mass Balance Equation** over an hourly time step ($\Delta t = 1\text{ h}$).
-
-### 4.1. Dynamic Physical Coefficients
-At each hourly step $t$, the dynamic infiltration rate $k(v_t)$ and humidity-dependent deposition rate $\gamma(h_t)$ are computed from boundary inputs:
-
-$$k(v_t) = k_{\text{base}} + c_w \cdot v_t$$
-
-$$\gamma(h_t) = c_h \cdot h_t$$
-
-### 4.2. Open-Loop State-Space Transition (`simulate_advanced_indoor_aq`)
-The hourly concentration update is governed by infiltration, deposition, internal generation, and active filtration, with a non-negativity constraint:
-
-$$\Delta PM_{\text{in}}(t) = \Delta t \cdot \left[ k(v_t) \cdot \left(PM_{\text{out}}(t) - PM_{\text{in}}(t-1)\right) - \gamma(h_t) \cdot PM_{\text{in}}(t-1) + \alpha_{\text{source}} - \beta_{\text{purifier}} \right]$$
-
-$$PM_{\text{in}}(t) = \max\left(0,\; PM_{\text{in}}(t-1) + \Delta PM_{\text{in}}(t)\right)$$
-
-### 4.3. Chronological Replay Synchronization (`simulate_synchronized_aq`)
-To prevent cumulative open-loop drift, the Digital Twin executes a closed-loop **Observe $\rightarrow$ Synchronize $\rightarrow$ Predict $\rightarrow$ Validate** cycle at each hourly step using proportional state updating ($K = 0.5$):
-
-1. **Observe:** Read the current indoor sensor measurement $C_{\text{obs}}(t)$ (`pm25_in`) and outdoor boundary inputs (`pm25`, `wind`, `rh`).
-2. **Synchronize:** Blend the prior simulated state $C_{\text{sim}}(t)$ with the real observation:
-   $$C_{\text{updated}}(t) = C_{\text{sim}}(t) + K \cdot \left(C_{\text{obs}}(t) - C_{\text{sim}}(t)\right)$$
-3. **Predict Next Step:** Advance $C_{\text{updated}}(t)$ through the unchanged mass-balance transition equation to compute and store the one-step-ahead prediction before reading the next observation.
-4. **Validate & Repeat:** Record the step-by-step error against the observation and advance to $t+1$.
+| Capability / Feature | Resident (`resident`) | Researcher (`researcher`) |
+| :--- | :---: | :---: |
+| Live Indoor $\text{PM}_{2.5}$ Monitoring & 1h Forecast (UC1) | Yes | Yes |
+| What-If Simulator — Everyday Presets (UC2) | Yes | Yes |
+| What-If Simulator — Custom Physical Sliders ($\alpha_{\text{source}}$, $\beta_{\text{purifier}}$, $k_{\text{base}}$, $c_w$, $c_h$) | No | Yes |
+| Custom Location Search & Management (UC3) | Yes | Yes |
+| Seasonal / Historical Date Range Impact Analysis (Researcher UC4) | No (`403 Forbidden`) | Yes |
+| CSV Export of Simulation & Seasonal Results | Yes | Yes |
+| Saved Simulation History & Reloading | Yes | Yes |
+| Model Validation Metrics Dashboard (RMSE, MAE, $R^2$) | No (`403 Forbidden`) | Yes |
 
 ---
 
-## 5. Data Catalogue & Integration Pipeline
+## Use Cases
 
-### 5.1. Data Sources
+### Overview Matrix
 
-| Source Name | Provider | Access Method | Variables | Units | Temporal Coverage & Resolution | Spatial Coverage | Limitations / Missing Data |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Historical Indoor & Outdoor Air Quality** | Mendeley Data (`doi: 10.17632/yk2pz4hcb5.2`) | Local CSV (`Home1_Weslaco_Indoor_Outdoor_updated.csv`) | Indoor $\text{PM}_{2.5}$, Outdoor $\text{PM}_{2.5}$, Indoor/Outdoor $\text{RH}$ | $\mu\text{g/m}^3$, $\%$ | June–July 2024 (1-hour average) | Home-1, Weslaco, TX | Static historical dataset; no real-time updates; indoor source $S(t)$ and occupancy unmeasured. |
-| **Historical Wind Data** | TCEQ CAMS C1023 | Local CSV (`TCEQ_CAMSdata_WindRose.csv`) | Resultant Wind Speed ($\text{RWS}$) | $\text{m/s}$ | June–July 2024 (1-hour average) | Harlingen, TX (~20 km from Weslaco) | Regional monitoring station; slight spatial mismatch vs. exact residence. |
-| **Current Outdoor $\text{PM}_{2.5}$** | OpenAQ API v3 (`api.openaq.org`) | REST API (`OPENAQ_API_KEY`) | Outdoor $\text{PM}_{2.5}$ | $\mu\text{g/m}^3$ | Recent 72-hour rolling window (1-hour average) | Nearest station within 25 km of Weslaco, TX (e.g., *Edinburg C1046*, Sensor ID `2071343`) | Occasional missing hourly intervals or sensor dropouts; requires API key. |
-| **Current Weather Context** | Open-Meteo (`api.open-meteo.com`) | REST API (No key required) | `relative_humidity_2m`, `wind_speed_10m` | $\%$, $\text{m/s}$ | Recent 72-hour rolling window (1-hour average, UTC) | Weslaco, TX ($26.1595^\circ\text{N},\; -97.9908^\circ\text{W}$) | Gridded meteorological model estimate rather than on-site physical weather sensor. |
-
-### 5.2. Automated Preprocessing & Harmonization
-- **Historical Pipeline:** Parses and aligns timestamps across indoor, outdoor, and wind CSV tables; merges on `datetime` (732 initial merged records); drops missing values (`NaN`, 6 records in `pm25`) and duplicate timestamps (`keep='first'`); removes negative/invalid physical readings; sorts and verifies strict monotonic chronological order (**726 cleaned hourly records × 6 columns**).
-- **Live API Pipeline:** Retains raw copies (`raw_openaq_df`, `raw_weather_df`) separate from processed data; floors timestamps to hourly UTC (`dt.floor("h")`); performs an inner merge on `datetime`; removes missing/duplicate/negative values to build a model-ready dataset (e.g., **48 harmonized hourly records × 4 columns**).
-
----
-
-## 6. Synchronization, Calibration & Context-Transfer Results
-
-### 6.1. Week 4: Closed-Loop Synchronization Evaluation
-Evaluated over a 72-hour chronological replay window starting `2024-06-16 00:00:00` (initial $PM_{\text{in}} = 4.38\ \mu\text{g/m}^3$) using baseline parameters (`k_base = 0.1`, `c_w = 0.05`, `c_h = 0.001`) and $K = 0.5$:
-
-| Evaluation Comparison | Mean Absolute Error (MAE) |
-| :--- | :---: |
-| **Observed vs. Simulated (Open-Loop)** | `1.4662 µg/m³` |
-| **Observed vs. Synchronized State ($K = 0.5$)** | `0.4937 µg/m³` |
-| **Observed vs. One-Step-Ahead Prediction ($K = 0.5$)** | `0.8095 µg/m³` |
-
-- **Key Finding:** Open-loop execution drifts over time and cannot detect unmodeled internal events (such as kitchen cooking spikes up to $13.94\ \mu\text{g/m}^3$ when outdoor $\text{PM}_{2.5}$ is $6.70\text{–}7.88\ \mu\text{g/m}^3$). Closed-loop synchronization ($K = 0.5$) substantially lowers prediction error and reacts immediately to indoor anomalies.
-
-### 6.2. Week 5: Model Parameter Calibration
-Using a strict chronological split—**Training Set:** first 336 hours (2 weeks, `df.iloc[:336]`) and **Unseen Test Set:** next 96 hours (4 days, `df.iloc[336:432]`)—parameters were calibrated via grid search (`k_base` $\in [0.001, 2.0]$ across 30 points; `c_h` $\in [0.0, 0.03]$ across 25 points) with $K = 0.5$ and `c_w = 0.05` fixed:
-
-| Parameter / Metric | Initial (Original) | Calibrated (1-Param) | Calibrated (2-Param) |
-| :--- | :---: | :---: | :---: |
-| **Air exchange: `k_base` ($a$)** | `0.1000` | `0.0010` | `0.0010` |
-| **Deposition: `c_h` ($k_{\text{dep}}$)** | `0.00100` | `0.00100` (fixed) | `0.00125` |
-| **Training RMSE ($\mu\text{g/m}^3$)** | `1.8023` | `1.4414` | **`1.4314`** |
-| **Unseen Test RMSE ($\mu\text{g/m}^3$)** | `1.5630` | `1.3866` | **`1.3838`** |
-
-- **Key Finding:** The uncalibrated model overestimates indoor $\text{PM}_{2.5}$ because baseline infiltration is too high relative to indoor deposition. Joint 2-parameter calibration balances air exchange (`k_base = 0.0010`) and humidity-driven particle settling (`c_h = 0.00125`), yielding the lowest RMSE on both training and unseen test sets.
-
-### 6.3. Week 6: Historical-to-Current Context Transfer
-- **Rule-Based Scaling (Non-AI):** The calibrated Week 5 parameters (`k_base = 0.0010 h⁻¹`, `c_h = 0.00125 h⁻¹·%⁻¹`, `c_w = 0.05`) are directly reused on live harmonized OpenAQ + Open-Meteo data near Weslaco, TX.
-- **Initialization & Operational Context:** Without live indoor telemetry, the simulation is initialized with an explicit estimated starting concentration $C_0$ at $t = 0$ (e.g., $C_0 = 3.96\ \mu\text{g/m}^3$ in the sample run) and assumes unchanged residential geometry under baseline unoccupied/no-cooking conditions ($\alpha_{\text{source}} = 0.0$, $\beta_{\text{purifier}} = 0.0$).
+| ID | Use Case | Actors | Key Capabilities & Outputs |
+| :--- | :--- | :--- | :--- |
+| **UC 1** | Live Indoor PM2.5 Monitoring & 1-Hour Forecasting | Resident, Researcher | Real-time OpenAQ / Open-Meteo ingestion, WHO health status card, 1h forecast, Researcher-only **Hide Physics** model toggle |
+| **UC 2** | "What-If" Scenario Simulator | Resident, Researcher | Preset & custom indoor intervention modeling ($\alpha_{\text{source}}$, $\beta_{\text{purifier}}$), Baseline vs. Scenario chart & 4 comparison KPIs |
+| **UC 3** | Custom Location Search & Management | Resident, Researcher | City geocoding & coordinate search, timezone resolution, saved personal locations & default location switching |
+| **UC 4** | Indoor vs. Outdoor Impact Analysis Across Seasons | Researcher only | Season presets & custom historical date range (Open-Meteo Archive + OpenAQ), Physics + A1 + A3 comparison, 4 seasonal KPIs, stateless CSV export |
+| **UC 5** | Exporting Simulation Results & Run History | Resident, Researcher | One-click CSV export of synchronized time series, persistent history of past live & what-if simulation runs |
+| **UC 6** | User Authentication, Role-Based Access & Data Persistence | Resident, Researcher | User registration, JWT-based login, role enforcement (`resident` vs. `researcher`), PostgreSQL persistence of user locations & runs |
+| **UC 7** | Model Validation Metrics Dashboard | Researcher only | Offline test-set benchmark comparing A1, A2, and A3 models via **RMSE**, **MAE**, and **$R^2$** tables and charts |
 
 ---
 
-## 7. What-If Scenarios & Assumptions
+### UC 1: Live Indoor Air Quality Estimation & 1-Hour Forecasting (Live Monitoring)
 
-### 7.1. Configured What-If Simulation Regimes
-
-| Scenario ID | Scenario Name | `k_base` | `c_w` | `c_h` | `alpha_source` | `beta_purifier` | Physical Interpretation |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Baseline** | Normal Conditions | `0.1` | `0.05` | `0.001` | `0.0` | `0.0` | Standard insulated room with no internal sources or active filtration. |
-| **Scenario A** | Drafty House | `0.3` | `0.10` | `0.001` | `0.0` | `0.0` | Poor insulation and high wind sensitivity driving rapid outdoor ingress. |
-| **Scenario B** | Humidifier ON | `0.1` | `0.05` | `0.005` | `0.0` | `0.0` | Elevated humidity deposition accelerating gravitational particle settling. |
-| **Scenario C** | Cooking Event | `0.1` | `0.05` | `0.001` | `12.0` | `0.0` | Strong continuous internal pollution source without air purification. |
-| **Scenario D** | Cooking + Purifier | `0.1` | `0.05` | `0.001` | `12.0` | `15.0` | Active air purifier ($\beta > \alpha$) mitigating cooking emissions. |
-| **Scenario E** | Stormy Draft | `0.5` | `0.20` | `0.001` | `12.0` | `15.0` | Stress test: extreme wind infiltration and cooking against active filtration. |
-
-### 7.2. Assumptions & Limitations
-- **Well-Mixed Single-Zone Approximation:** Assumes uniform indoor particulate concentration across the room volume.
-- **Spatial & Sensor Proxies:** Historical wind data (Harlingen CAMS C1023) and live outdoor $\text{PM}_{2.5}$ (Edinburg C1046) come from regional stations rather than on-site sensors; Open-Meteo provides gridded weather estimates.
-- **Unobserved Live Indoor Context:** Exact room volume ($V$), real-time occupancy, window-opening events, and active cooking emissions ($S(t)$) are unavailable during current-period context transfer, limiting live estimates to baseline infiltration-deposition dynamics unless paired with a physical indoor sensor.
+* **Actors:** Resident / Homeowner, Air Quality Analyst / Researcher
+* **User Stories:**
+  * *Resident:* "As a resident, I want to check the estimated current indoor PM2.5 level of my home with a single click using nearby outdoor air quality and weather data, so that I know whether my indoor air is safe to breathe even without owning a physical indoor sensor."
+  * *Researcher:* "As a researcher, I want to fetch live outdoor PM2.5 and meteorological boundary conditions on demand and run the calibrated Digital Twin in open-loop mode, so that I can observe real-time model behavior and compare baseline physics against AI models without physical indoor sensor feedback."
+* **Implementation & Features:**
+  * Fetches recent hourly outdoor PM2.5 from **OpenAQ v3** (with automatic fallback to the **Open-Meteo Air Quality API**) and meteorological context (relative humidity, wind speed) from the **Open-Meteo API**.
+  * Runs the full inference pipeline (`POST /api/predictions/live`): **Calibrated Mass-Balance (Physics-Only)**, **Direct AI (A1)**, **1-Hour Outdoor Forecast (A2)**, and **Hybrid Residual AI (A3)**.
+  * Displays interactive Recharts time-series plots, color-coded WHO air quality status cards, and a transparent *"Unvalidated Model Estimate"* disclaimer.
+  * **Role-Specific Visualization Controls:**
+    * **Resident view:** Displays only the streamlined core/default prediction curves to keep the interface intuitive and focused on actionable indoor air quality.
+    * **Researcher view (`Hide Physics` button):** Provides a dedicated **`Hide Physics`** toggle button exclusive to researchers. Clicking it hides the **Direct AI (A1)** and **Physics-Only Baseline** curves from the chart so researchers can toggle between full multi-model comparison and a cleaner view of the primary Hybrid (A3) / Outdoor trajectories.
 
 ---
 
-## 8. Environment & Usage
+### UC 2: "What-If" Simulator — Impact of Indoor Sources & Air Purifiers
 
-- **Dependencies:** `pandas`, `numpy`, `matplotlib`, `scikit-learn`, `requests`
-- **Historical Data Paths:**
-  - `../data/Home1_Weslaco_Indoor_Outdoor_updated.csv`
-  - `../data/TCEQ_CAMSdata_WindRose.csv`
-- **Environment Variable (for Live OpenAQ v3 Integration):**
-  ```bash
-  export OPENAQ_API_KEY="your_openaq_v3_api_key"
+* **Actors:** Resident / Homeowner, Air Quality Analyst / Researcher
+* **User Stories:**
+  * *Resident:* "As a resident, I want to simulate how my room's air quality changes when I cook or turn on an air purifier, so that I can decide when to ventilate or how long to run my purifier to keep my family safe."
+  * *Researcher:* "As a researcher, I want to adjust internal emission ($\alpha_{\text{source}}$) and removal ($\beta_{\text{purifier}}$) rates and ventilation parameters in the mass-balance equation, so that I can analyze indoor pollutant decay curves and quantify the effectiveness of different mitigation interventions."
+* **Implementation & Features:**
+  * Exposes `GET /api/simulations/presets` and `POST /api/simulations/what-if` powered by the calibrated `simulate_advanced_indoor_aq` physics engine.
+  * **Resident view:** Offers intuitive one-click intervention presets (e.g., *Cooking*, *Air Purifier On*, *Open Window*).
+  * **Researcher view:** Unlocks granular parameter sliders (`k_base`, `c_w`, `c_h`, `alpha_source`, `beta_purifier`) for custom sensitivity experiments.
+  * Plots the **Baseline** vs. **Scenario** indoor PM2.5 curves together and renders **four summary KPI cards** to quantify intervention impact at a glance:
+    * **Baseline Mean** (µg/m³)
+    * **Scenario Mean** (µg/m³)
+    * **Baseline Peak** (µg/m³)
+    * **Scenario Peak** (µg/m³)
+
+---
+
+### UC 3: Custom Location Selection & Management (Location Selector)
+
+* **Actors:** Resident / Homeowner, Air Quality Analyst / Researcher
+* **User Stories:**
+  * *Resident:* "As a resident, I want to select my own city or enter my home's coordinates, so that the simulation reflects the real outdoor pollution and weather conditions of my neighborhood rather than only Weslaco."
+  * *Researcher:* "As a researcher, I want to test the calibrated Digital Twin across different geographic locations and climate regimes, so that I can evaluate how regional outdoor pollution and weather patterns influence indoor infiltration."
+* **Implementation & Features:**
+  * Integrates city geocoding (`GET /api/locations/search`) and full CRUD location management (`GET`, `POST`, `DELETE /api/locations`).
+  * Automatically resolves latitude, longitude, and local IANA timezone for accurate cyclical hour features (`hour_sin`, `hour_cos`) and local timestamp display.
+  * Allows users to save multiple locations to their profile and switch their active default location directly from the navigation header.
+
+---
+
+### UC 4: Indoor vs. Outdoor Impact Analysis Across Seasons
+
+* **Actor:** Air Quality Analyst / Researcher *(restricted via RBAC; returns `403 Forbidden` for Residents)*
+* **User Story:** "As a researcher, I want to compare how outdoor PM2.5 and weather conditions affect indoor air quality across different seasons (e.g., winter vs. summer), so that I can evaluate seasonal infiltration patterns and provide data-driven guidance to residents."
+* **Implementation & Features:**
+  * Integrated as a Researcher-only mode toggle (*Live Prediction (72h)* $\leftrightarrow$ *Seasonal / Date Range (UC4)*) backed by `POST /api/predictions/seasonal`.
+  * Provides 4 quick **Season Presets** (*Winter*, *Spring*, *Summer*, *Autumn*) alongside two custom date pickers (`start_date`, `end_date`, up to a 92-day window).
+  * Retrieves historical hourly weather from the **Open-Meteo Archive API** and historical outdoor PM2.5 from **OpenAQ v3** (with **Open-Meteo Air Quality Archive** fallback).
+  * Executes all three indoor estimation models simultaneously—**Calibrated Mass-Balance (Physics)**, **Direct AI (A1)**, and **Hybrid Residual AI (A3)**—plotting Outdoor vs. Estimated Indoor PM2.5 with individual curve visibility toggles.
+  * Displays **four seasonal summary KPI cards**:
+    * **Avg Indoor / Outdoor (I/O) Ratio** (comparing Hybrid A3, Direct AI A1, and Physics infiltration factors)
+    * **Peak Lag Time (hours)** (cross-correlation infiltration delay across A3, A1, and Physics)
+    * **Avg PM2.5 (µg/m³)** (mean & peak Outdoor PM2.5 alongside mean Indoor PM2.5 for A3, A1, and Physics)
+    * **Seasonal Weather Avg** (mean temperature in °C, mean relative humidity in %, mean wind speed in m/s, and total hourly record count)
+  * **Stateless Execution & Export:** Historical queries are intentionally **not persisted** to the PostgreSQL database (`persisted: false`), keeping the run history clean while enabling immediate client-side **CSV download** of all hourly series and model outputs.
+
+---
+
+### UC 5: Exporting Simulation Results & Persistent Run History (CSV Download)
+
+* **Actors:** Resident / Homeowner, Air Quality Analyst / Researcher
+* **User Stories:**
+  * *Resident:* "As a resident, I want to download my home's estimated indoor PM2.5 timeline as a CSV file with one click, so that I can keep a personal exposure log or share it with a healthcare professional."
+  * *Researcher:* "As a researcher, I want to export the complete simulated, synchronized, and one-step-ahead predicted time series as a CSV file, so that I can perform further statistical error analysis (MAE/RMSE) or generate reports in external tools."
+* **Implementation & Features:**
+  * Every Live Prediction (UC 1) and What-If Simulation (UC 2) is saved to the user's personal **History** tab (`GET /api/simulations`) so previous experiments can be revisited and reloaded.
+  * Provides one-click CSV export (`GET /api/simulations/{run_id}/export`) directly from active results and from the History view, outputting synchronized timestamps, outdoor boundary conditions, and model predictions.
+
+---
+
+### UC 6: User Authentication, Role-Based Access Control (JWT) & Data Persistence
+
+* **Actors:** Resident / Homeowner, Air Quality Analyst / Researcher
+* **User Story:** "As a user, I want to register an account with my role and securely sign in, so that my saved locations and simulation history persist across sessions and the interface exposes tools appropriate to my role."
+* **Implementation & Features:**
+  * **Registration & Login (`POST /api/auth/register`, `POST /api/auth/login`):** Users create an account selecting either the `resident` or `researcher` role; passwords are securely hashed before storage in PostgreSQL.
+  * **Stateless JWT Session Management:** Upon login, FastAPI issues a signed JSON Web Token (JWT) with configurable expiration (`ACCESS_TOKEN_EXPIRE_MINUTES`), validated on all protected routes via `get_current_user`.
+  * **Role-Based Access Control (RBAC):** Enforces strict separation between roles on both backend and frontend—researcher-exclusive endpoints (`/api/predictions/seasonal`, `/api/analytics/metrics`) reject `resident` tokens with HTTP `403 Forbidden`, while the React UI dynamically hides researcher-only tabs, sliders, and toggles for residents.
+  * **User-Scoped Data Persistence:** All saved locations (UC 3) and Live/What-If simulation runs (UC 1, UC 2, UC 5) are linked to the authenticated `user_id` in PostgreSQL, ensuring data isolation and persistence across browser sessions and container restarts.
+
+---
+
+### UC 7: Model Validation Metrics Dashboard (RMSE, MAE, $R^2$)
+
+* **Actor:** Air Quality Analyst / Researcher *(restricted via RBAC; returns `403 Forbidden` for Residents)*
+* **User Story:** "As a researcher, I want to inspect standardized validation metrics (RMSE, MAE, and $R^2$) for the trained Digital Twin models on the held-out test dataset, so that I can quantitatively compare Physics-Only, Direct AI (A1), Outdoor Forecasting (A2), and Hybrid Residual (A3) performance."
+* **Implementation & Features:**
+  * Exposed via a dedicated Researcher-only endpoint (`GET /api/analytics/metrics`) reading the precomputed test-set evaluation results (`evaluation_metrics.json` generated from the held-out June 2024 validation dataset).
+  * Rendered in a dedicated **Model Validation** tab in the React frontend featuring both a structured metrics comparison table and visual bar charts comparing **RMSE** (Root Mean Squared Error), **MAE** (Mean Absolute Error), and **$R^2$** (Coefficient of Determination) across models.
+  * Enables researchers to demonstrate scientifically why the **Hybrid Residual (A3)** architecture improves upon pure physics or standalone direct ML baselines before deploying predictions to residents.
+
+### 5.2 Additional Application Features
+
+Beyond the core Use Cases, the web application includes several production-oriented features:
+
+1. **JWT Authentication & Secure Multi-User Support:**
+   * Full user registration and login workflow with bcrypt password hashing and signed JWT Bearer tokens.
+   * Each user's saved locations and simulation history are isolated per account.
+2. **Persistent Simulation History:**
+   * Live Prediction and What-If runs are automatically persisted to PostgreSQL.
+   * Users can browse past runs in the **History** tab, reload previous charts/parameters, or export any historical run as CSV.
+3. **Researcher Model Validation Dashboard:**
+   * A dedicated **Model Validation** view (restricted to `researcher` accounts) displaying pre-computed benchmark metrics (**RMSE**, **MAE**, and **$R^2$**) comparing Physics-Only, A1, A2, and A3 models on held-out test data.
+4. **Resilient External Data Fallback:**
+   * Whenever nearby OpenAQ v3 monitoring stations lack sufficient hourly coverage for a requested location or date range, the backend seamlessly falls back to the **Open-Meteo Air Quality API** and clearly annotates the data source in the UI.
+
+---
+
+## 6. Key API Endpoints
+
+| Method | Endpoint | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | Public | Register a new `resident` or `researcher` account |
+| `POST` | `/api/auth/login` | Public | Authenticate and receive a JWT access token |
+| `GET` | `/api/locations/search` | Auth | Search cities and retrieve coordinates/timezone |
+| `GET/POST/DELETE` | `/api/locations` | Auth | Manage user's saved locations |
+| `POST` | `/api/predictions/live` | Auth | Run live 72h estimation & 1h forecast (persisted) |
+| `POST` | `/api/predictions/seasonal` | Researcher | Run stateless historical/seasonal analysis (Physics, A1, A3) |
+| `GET` | `/api/simulations/presets` | Auth | Retrieve What-If scenario presets |
+| `POST` | `/api/simulations/what-if` | Auth | Run What-If baseline vs. scenario simulation |
+| `GET` | `/api/simulations` | Auth | List user's persisted simulation runs |
+| `GET` | `/api/simulations/{id}/export` | Auth | Download a persisted run as CSV |
+| `GET` | `/api/analytics/metrics` | Researcher | Retrieve model validation metrics (RMSE, MAE, $R^2$) |
+| `GET` | `/health` | Public | Backend health check endpoint |
+
+---
+
+## 7. Running the Application with Docker
+
+The entire stack (PostgreSQL, FastAPI Backend, and React/Nginx Frontend) can be built and launched with a single Docker Compose command—no local Python, Node.js, or PostgreSQL installation is required.
+
+### Prerequisites
+* [Git](https://git-scm.com/)
+* [Docker Desktop](https://www.docker.com/products/docker-desktop/) (running)
+
+### Step-by-Step Setup
+
+1. **Clone the repository:**
+   ```bash
+   git clone <REPOSITORY_URL>
+   cd DigitalTwin_Project_DE_IK
+   ```
+
+2. **Create the backend environment file:**
+   Copy the provided template `backend/.env.example` to `backend/.env`:
+   ```bash
+   # Linux / macOS
+   cp backend/.env.example backend/.env
+
+   # Windows (PowerShell)
+   Copy-Item backend\.env.example backend\.env
+   ```
+   Open `backend/.env` and set your `SECRET_KEY` (any strong random string) and optionally your `OPENAQ_API_KEY`:
+   ```env
+   DATABASE_URL=postgresql://dt_user:dt_password@localhost:5432/digital_twin
+   SECRET_KEY=replace-with-a-strong-random-secret-key
+   ACCESS_TOKEN_EXPIRE_MINUTES=1440
+   OPENAQ_API_KEY=
+   ```
+   *(Note: `docker-compose.yml` automatically overrides `DATABASE_URL` inside the container to connect to the `postgres` service.)*
+
+3. **Build and start all containers:**
+   ```bash
+   docker compose up --build -d
+   ```
+   *(The first build takes approximately 1–2 minutes to download base images, install dependencies, and compile the React frontend.)*
+
+4. **Verify that all services are running:**
+   ```bash
+   docker compose ps
+   ```
+   All three containers (`digital_twin_db`, `digital_twin_backend`, and `digital_twin_frontend`) should show status `Up` (with `digital_twin_db` marked as `healthy`).
+
+5. **Access the application:**
+   * **Web Application (Frontend):** [http://localhost:5173](http://localhost:5173)
+   * **Interactive API Documentation (Swagger UI):** [http://localhost:8000/docs](http://localhost:8000/docs)
+   * **Health Check:** [http://localhost:8000/health](http://localhost:8000/health)
+
+6. **First-Time Login:**
+   A fresh Docker deployment starts with an empty PostgreSQL database. Click **Register** on the login page (`http://localhost:5173`) to create your first account (choose either **Resident** or **Researcher** to explore the respective features).
+
+### Useful Docker Commands
+
+| Action | Command |
+| :--- | :--- |
+| **Start existing containers** (fast, no rebuild) | `docker compose up -d` |
+| **Rebuild after code changes** | `docker compose up --build -d` |
+| **View live container logs** | `docker compose logs -f` |
+| **View backend logs only** | `docker compose logs -f backend` |
+| **Stop all containers** (keeps database data) | `docker compose down` |
+| **Stop and reset database volume** (clean wipe) | `docker compose down -v` |
