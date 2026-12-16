@@ -1,5 +1,11 @@
 # Indoor $\text{PM}_{2.5}$ Digital Twin — Project Documentation
 
+<p align="center">
+  <img src="./img/live_prediciton_page.png" alt="Main Page" width="50%">
+  <br>
+  <a href="./img">See more pictures</a>
+</p>
+
 ## 1. Project Overview
 
 The **Indoor $\text{PM}_{2.5}$ Digital Twin** is a full-stack web application designed to estimate, forecast, and simulate indoor fine particulate matter ($\text{PM}_{2.5}$) concentrations in real time—without requiring physical indoor air quality sensors.
