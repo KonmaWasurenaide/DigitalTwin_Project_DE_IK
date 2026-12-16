@@ -1,7 +1,7 @@
 # Indoor $\text{PM}_{2.5}$ Digital Twin — Project Documentation
 
 <p align="center">
-  <img src="./img/live_prediciton_page.png" alt="Main Page" width="50%">
+  <img src="./img/live_prediciton_page.png" alt="Main Page" width="60%">
   <br>
   <a href="./img">See more pictures</a>
 </p>
