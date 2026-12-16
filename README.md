@@ -21,6 +21,24 @@ The Digital Twin inference engine integrates four complementary models:
 
 > **Scientific Disclaimer:** In live and seasonal open-loop modes, all indoor $\text{PM}_{2.5}$ values are model-based estimates rather than direct physical sensor measurements. The application explicitly flags these outputs as unvalidated estimates.
 
+### Quick Comparison Matrix
+
+| Model | Paradigm | Target Variable | Key Inputs | Primary Role in the Application | Key Strength / Limitation |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Physics-Only** | Calibrated Mass-Balance ODE | Indoor PM<sub>2.5</sub> | Outdoor PM<sub>2.5</sub>, wind speed, relative humidity, building/intervention parameters (<i>k</i><sub>base</sub>, <i>c</i><sub>w</sub>, <i>c</i><sub>h</sub>, <i>α</i><sub>source</sub>, <i>β</i><sub>purifier</sub>) | Baseline reference (UC 1, UC 4) & engine for **What-If Simulator (UC 2)** | Physically interpretable & supports counterfactual interventions (cooking, air purifier); simplifies unmodeled occupancy patterns |
+| **Model A1 (Direct AI)** | Pure Machine Learning (Random Forest) | Indoor PM<sub>2.5</sub> | Outdoor PM<sub>2.5</sub>, meteorological context, cyclical time encodings (`hour_sin`, `hour_cos`) | Pure data-driven benchmark for Researchers (UC 1, UC 4, UC 7) | Captures nonlinear correlations and diurnal patterns automatically; lacks physical constraints and cannot simulate custom interventions |
+| **Model A2 (Outdoor Forecaster)** | Lag-Based Machine Learning (Random Forest) | **Outdoor** PM<sub>2.5</sub> (<i>t</i> + 1h) | 1h, 2h, and 3h lagged outdoor PM<sub>2.5</sub> measurements + weather context | Generates the **1-hour-ahead outdoor forecast** boundary condition (UC 1, UC 7) | Extends live monitoring 1 hour into the future; predicts *outdoor* rather than *indoor* air quality |
+| **Model A3 (Hybrid Residual AI)** | Physics-Guided Machine Learning (Physics + RF Residual) | Indoor PM<sub>2.5</sub> | Physics-Only indoor estimate + outdoor PM<sub>2.5</sub>, weather, and cyclical time features | **Primary indoor prediction model** for Live Monitoring (UC 1) & Seasonal Analysis (UC 4) | Combines physical consistency with ML accuracy by correcting systematic physics residuals |
+
+### How the Models Differ & Work Together
+
+1. **Indoor vs. Outdoor Target:** **Model A2** predicts *outdoor* PM<sub>2.5</sub> (one step ahead), whereas **Physics-Only**, **Model A1**, and **Model A3** estimate *indoor* PM<sub>2.5</sub>.
+2. **Data-Driven vs. Mechanistic:** **Model A1** is purely statistical, **Physics-Only** is purely mechanistic, and **Model A3** bridges both paradigms through residual learning.
+3. **Forecasting vs. Counterfactual Simulation:**
+   * In **Live Monitoring (UC 1)**, outdoor data is ingested (OpenAQ v3 with Open-Meteo fallback), **Model A2** forecasts the next hour outdoors, and **Physics-Only**, **A1**, and **A3** compute the corresponding indoor trajectories.
+   * In **What-If Simulation (UC 2)**, only the **Physics-Only** engine is perturbed via <i>α</i><sub>source</sub>, <i>β</i><sub>purifier</sub>, and ventilation sliders to compare **Baseline** vs. **Scenario** indoor curves.
+   * In **Seasonal Analysis (UC 4)**, **Physics-Only**, **A1**, and **A3** run side-by-side over historical multi-week/seasonal windows to compare Indoor/Outdoor (I/O) ratios and peak infiltration lag times.
+
 ---
 
 ## 2. System Architecture
@@ -79,9 +97,9 @@ DigitalTwin_Project_DE_IK/
 | :--- | :--- |
 | **Frontend** | React, TypeScript, Vite, Tailwind CSS, Recharts (interactive time-series & comparison charts), Lucide React (icons), Nginx (production serving & reverse proxy) |
 | **Backend** | Python 3.12, FastAPI, Uvicorn, SQLAlchemy ORM, Pydantic, Python-JOSE / JWT, Passlib (bcrypt) |
-| **Machine Learning & Data** | Scikit-Learn (`1.9.1`), NumPy, Pandas, Joblib (model serialization) |
+| **Machine Learning & Data** | Scikit-Learn, NumPy, Pandas, Joblib (model serialization) |
 | **Database** | PostgreSQL 16 (Alpine) with persistent Docker volume (`postgres_data`) |
-| **External Data APIs** | OpenAQ v3 API (ground-level $\text{PM}_{2.5}$ stations), Open-Meteo Forecast API, Open-Meteo Archive API (historical weather), Open-Meteo Air Quality API (automatic $\text{PM}_{2.5}$ fallback), Open-Meteo Geocoding API |
+| **External Data APIs** | OpenAQ v3 API (ground-level PM<sub>2.5</sub> stations), Open-Meteo Forecast API, Open-Meteo Archive API (historical weather), Open-Meteo Air Quality API (automatic PM<sub>2.5</sub> fallback), Open-Meteo Geocoding API |
 | **DevOps & Containerization** | Docker, Docker Compose, Git |
 
 ---
